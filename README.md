@@ -3,7 +3,7 @@
 AI-powered business intelligence dashboard for Columbia Pictures Aquaverse, combining advertising,
 ticket sales and website analytics for Thailand and India (2–29 November 2026).
 
-**Live demo:** _(to be added)_
+**Live demo:** https://aquaverse-bi.vercel.app
 **GitHub:** https://github.com/thinandyavin-tech/aquaverse-bi
 
 ---
