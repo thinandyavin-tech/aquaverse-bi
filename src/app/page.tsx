@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState } from "react";
 import KPICards from "@/components/KPICards";
 import TrendChart from "@/components/TrendChart";
 import CampaignTable from "@/components/CampaignTable";
@@ -47,17 +47,25 @@ type Market = (typeof MARKETS)[number];
 
 export default function Home() {
   const [market, setMarket] = useState<Market>("All");
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [result, setResult] = useState<{ market: Market; data: DashboardData | null; error?: string } | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    const res = await fetch(`/api/data?market=${market}&start=2026-11-02&end=2026-11-29`);
-    setData(await res.json());
-    setLoading(false);
+  useEffect(() => {
+    let ignore = false;
+    fetch(`/api/data?market=${market}&start=2026-11-02&end=2026-11-29`)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((data: DashboardData) => { if (!ignore) setResult({ market, data }); })
+      .catch(() => {
+        if (!ignore) setResult((prev) => ({ market, data: prev?.data ?? null, error: "Couldn't load dashboard data. Refresh to try again." }));
+      });
+    return () => { ignore = true; };
   }, [market]);
 
-  useEffect(() => { load(); }, [load]);
+  // Keep the previous market's data on screen while switching, so the AI chat isn't unmounted.
+  const loading = result?.market !== market;
+  const data = result?.data ?? null;
 
   return (
     <div style={{ minHeight: "100vh", background: "#07091f" }}>
@@ -110,21 +118,34 @@ export default function Home() {
       </header>
 
       <main style={{ maxWidth: 1280, margin: "0 auto", padding: "32px 24px", display: "flex", flexDirection: "column", gap: 24 }}>
-        {loading ? (
-          <div style={{ textAlign: "center", paddingTop: 80, color: "var(--text-3)", fontSize: 13 }}>
-            Loading…
+        {result?.error && (
+          <div role="alert" style={{ padding: "10px 14px", borderRadius: 8, background: "var(--negative-bg)", color: "#fda4af", fontSize: 12 }}>
+            {result.error}
           </div>
-        ) : data ? (
+        )}
+        {!data ? (
+          !result?.error && (
+            <div style={{ textAlign: "center", paddingTop: 80, color: "var(--text-3)", fontSize: 13 }}>
+              Loading…
+            </div>
+          )
+        ) : (
           <>
-            <KPICards kpis={data.kpis} lastWeek={data.lastWeekKPIs} priorWeek={data.priorWeekKPIs} />
-            <TrendChart trend={data.trend} />
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 380px", gap: 24 }}>
-              <WeekComparison lastWeek={data.lastWeekKPIs} priorWeek={data.priorWeekKPIs} market={market} />
+            <div aria-busy={loading} style={{ display: "flex", flexDirection: "column", gap: 24, opacity: loading ? 0.55 : 1, transition: "opacity 150ms" }}>
+              <KPICards kpis={data.kpis} lastWeek={data.lastWeekKPIs} priorWeek={data.priorWeekKPIs} />
+              <TrendChart trend={data.trend} />
+            </div>
+            <div className="mid-grid">
+              <div style={{ opacity: loading ? 0.55 : 1, transition: "opacity 150ms", minWidth: 0 }}>
+                <WeekComparison lastWeek={data.lastWeekKPIs} priorWeek={data.priorWeekKPIs} market={result?.market ?? market} />
+              </div>
               <AIAssistant filters={{ market, start: "2026-11-02", end: "2026-11-29" }} />
             </div>
-            <CampaignTable rows={data.campaignTable} />
+            <div style={{ opacity: loading ? 0.55 : 1, transition: "opacity 150ms" }}>
+              <CampaignTable rows={data.campaignTable} />
+            </div>
           </>
-        ) : null}
+        )}
       </main>
     </div>
   );

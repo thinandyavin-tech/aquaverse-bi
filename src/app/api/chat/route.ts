@@ -1,138 +1,148 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getCampaigns, getAds, getSales, getWeb } from "@/lib/data";
-import { computeKPIs, computeCampaignTable } from "@/lib/kpis";
+import Groq from "groq-sdk";
+import type { ChatCompletionMessageParam } from "groq-sdk/resources/chat/completions";
+import { getCampaigns, getSales, DATA_START, DATA_END, LAST_WEEK, PRIOR_WEEK } from "@/lib/data";
+import { runTool, TOOL_DEFINITIONS } from "@/lib/ai-tools";
 
-function buildDataContext(): string {
-  const campaigns = getCampaigns();
-  const ads = getAds();
-  const sales = getSales();
-  const web = getWeb();
+// Groq's free tier limits tokens per minute per model, so a second model absorbs bursts.
+const MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
+const MAX_ROUNDS = 4;
+const MAX_HISTORY = 6;
 
-  const full   = computeKPIs(ads, sales, web, "2026-11-02", "2026-11-29", "All");
-  const th     = computeKPIs(ads, sales, web, "2026-11-02", "2026-11-29", "Thailand");
-  const ind    = computeKPIs(ads, sales, web, "2026-11-02", "2026-11-29", "India");
-  const lastW  = computeKPIs(ads, sales, web, "2026-11-23", "2026-11-29", "All");
-  const priorW = computeKPIs(ads, sales, web, "2026-11-16", "2026-11-22", "All");
-  const lastWTH  = computeKPIs(ads, sales, web, "2026-11-23", "2026-11-29", "Thailand");
-  const priorWTH = computeKPIs(ads, sales, web, "2026-11-16", "2026-11-22", "Thailand");
-  const lastWIN  = computeKPIs(ads, sales, web, "2026-11-23", "2026-11-29", "India");
-  const priorWIN = computeKPIs(ads, sales, web, "2026-11-16", "2026-11-22", "India");
-  const campaignsFull = computeCampaignTable(ads, campaigns, "2026-11-02", "2026-11-29", "All");
+interface HistoryItem { role: "user" | "assistant"; text: string }
 
-  const r = (n: number) => Math.round(n);
-  const p = (n: number) => (n * 100).toFixed(2);
-  const x = (n: number | null) => (n === null ? "N/A" : n.toFixed(2));
+function systemPrompt(market: string) {
+  const campaigns = getCampaigns()
+    .map((c) => `- ${c.campaign_id}: ${c.campaign_name} (${c.platform}, ${c.market})`)
+    .join("\n");
+  const channels = [...new Set(getSales().map((s) => s.channel))].join(", ");
 
-  const campaignLines = campaignsFull
-    .sort((a, b) => (b.roas ?? 0) - (a.roas ?? 0))
-    .map(c =>
-      `  ${c.campaign_id} | ${c.campaign_name} | ${c.platform} | ${c.market} | spend=฿${r(c.spend)} | attr_rev=฿${r(c.attributed_revenue)} | attr_orders=${c.attributed_orders} | CTR=${p(c.ctr ?? 0)}% | CPC=฿${x(c.cpc)} | CPA=฿${x(c.cpa)} | ROAS=${x(c.roas)}x`
-    ).join("\n");
+  return `You are the business intelligence analyst for Columbia Pictures Aquaverse, a water park.
 
-  const getSalesBy = (start: string, end: string, market: string) => {
-    const rows = sales.filter(r => r.date >= start && r.date <= end && (market === "All" || r.market === market));
-    const ch: Record<string, { orders: number; revenue: number }> = {};
-    for (const r of rows) {
-      if (!ch[r.channel]) ch[r.channel] = { orders: 0, revenue: 0 };
-      ch[r.channel].orders += r.orders;
-      ch[r.channel].revenue += r.net_revenue_thb;
-    }
-    return ch;
-  };
-  const lastWCh  = getSalesBy("2026-11-23", "2026-11-29", "All");
-  const priorWCh = getSalesBy("2026-11-16", "2026-11-22", "All");
+Data available through your tools: daily advertising, ticket sales and website analytics for Thailand and India from ${DATA_START} to ${DATA_END}. Currency is THB.
+- "Full period" = ${DATA_START} to ${DATA_END}
+- "Last week" = ${LAST_WEEK.start} to ${LAST_WEEK.end}; "prior week" / "the week before" = ${PRIOR_WEEK.start} to ${PRIOR_WEEK.end}
+- Sales channels: ${channels}. paid_web sales are the ones ads drive.
+- The dashboard is currently filtered to market: ${market}. Use that market when the question does not name one.
 
+Campaigns:
+${campaigns}
 
-  return `# Aquaverse BI — Full Dataset
-Dataset: 2026-11-02 to 2026-11-29 (28 days). Markets: Thailand, India. Currency: THB.
-Last week = 23–29 Nov. Prior week = 16–22 Nov.
+Rules:
+1. Take every number from tool results. Never estimate, extrapolate or invent figures. Ask for everything you need in one turn by calling several tools in parallel (for example both weeks at once), not one at a time.
+2. If a tool returns an error or a note about coverage (for example dates outside the dataset), say so plainly and do not fill the gap.
+3. Ad-attributed revenue is part of ticket revenue, never add the two together.
+4. For "why" questions, compare the periods by market, channel, campaign and website funnel, and name the drivers that moved most. Present them as what the data shows, not proven causes.
+5. For recommendations, use the campaign and funnel figures and tie each recommendation to a specific number. Never ask the user to pull more data, fetch it. Do not invent targets, industry benchmarks or forecasts of future revenue.
+6. Copy dates exactly as they appear in tool results (the year is 2026).
+7. Answer in concise Markdown, under about 200 words plus at most one small table: lead with a one-sentence answer, then short bullets. Finish with a line "Source:" naming the datasets, date range and market used.`;
+}
 
-## AGGREGATES
+function isRateLimited(err: unknown) {
+  return err instanceof Groq.APIError && (err.status === 429 || err.status === 413);
+}
 
-Full Period All: revenue=฿${r(full.total_revenue)}, orders=${r(full.total_orders)}, tickets=${r(full.total_tickets)}, spend=฿${r(full.ad_spend)}, attr_rev=฿${r(full.attributed_revenue)}, attr_orders=${r(full.attributed_orders)}, ROAS=${x(full.paid_roas)}x, sessions=${r(full.sessions)}, CVR=${p(full.website_cvr ?? 0)}%
-Thailand: revenue=฿${r(th.total_revenue)}, orders=${r(th.total_orders)}, spend=฿${r(th.ad_spend)}, ROAS=${x(th.paid_roas)}x, CVR=${p(th.website_cvr ?? 0)}%
-India: revenue=฿${r(ind.total_revenue)}, orders=${r(ind.total_orders)}, spend=฿${r(ind.ad_spend)}, ROAS=${x(ind.paid_roas)}x, CVR=${p(ind.website_cvr ?? 0)}%
-
-Last week (23-29 Nov): revenue=฿${r(lastW.total_revenue)}, orders=${r(lastW.total_orders)}, spend=฿${r(lastW.ad_spend)}, attr_rev=฿${r(lastW.attributed_revenue)}, ROAS=${x(lastW.paid_roas)}x, sessions=${r(lastW.sessions)}
-Prior week (16-22 Nov): revenue=฿${r(priorW.total_revenue)}, orders=${r(priorW.total_orders)}, spend=฿${r(priorW.ad_spend)}, attr_rev=฿${r(priorW.attributed_revenue)}, ROAS=${x(priorW.paid_roas)}x, sessions=${r(priorW.sessions)}
-WoW revenue change: ${(((lastW.total_revenue-priorW.total_revenue)/priorW.total_revenue)*100).toFixed(1)}%
-WoW ROAS change: ${(((lastW.paid_roas??0)-(priorW.paid_roas??0))/(priorW.paid_roas??1)*100).toFixed(1)}%
-
-TH last week: rev=฿${r(lastWTH.total_revenue)}, orders=${r(lastWTH.total_orders)}, spend=฿${r(lastWTH.ad_spend)}, ROAS=${x(lastWTH.paid_roas)}x
-TH prior week: rev=฿${r(priorWTH.total_revenue)}, orders=${r(priorWTH.total_orders)}, spend=฿${r(priorWTH.ad_spend)}, ROAS=${x(priorWTH.paid_roas)}x
-IN last week: rev=฿${r(lastWIN.total_revenue)}, orders=${r(lastWIN.total_orders)}, spend=฿${r(lastWIN.ad_spend)}, ROAS=${x(lastWIN.paid_roas)}x
-IN prior week: rev=฿${r(priorWIN.total_revenue)}, orders=${r(priorWIN.total_orders)}, spend=฿${r(priorWIN.ad_spend)}, ROAS=${x(priorWIN.paid_roas)}x
-
-Channel last vs prior: paid_web rev ฿${r(lastWCh.paid_web?.revenue??0)}/฿${r(priorWCh.paid_web?.revenue??0)} orders ${lastWCh.paid_web?.orders??0}/${priorWCh.paid_web?.orders??0} | direct_web ฿${r(lastWCh.direct_web?.revenue??0)}/฿${r(priorWCh.direct_web?.revenue??0)} orders ${lastWCh.direct_web?.orders??0}/${priorWCh.direct_web?.orders??0} | gate ฿${r(lastWCh.gate?.revenue??0)}/฿${r(priorWCh.gate?.revenue??0)} orders ${lastWCh.gate?.orders??0}/${priorWCh.gate?.orders??0}
-
-## CAMPAIGNS (ranked by ROAS)
-${campaignLines}
-
-## RULES
-- Dataset = 2026-11-02 to 2026-11-29 ONLY. Any other date: "no data available."
-- All money = THB. Never invent numbers.
-- Attributed revenue is a subset of total revenue, NOT added to it.
-- Ratios = sum(num)/sum(denom). Zero denom = N/A.
-- Always cite source file, date range, market.`;
+function fallbackAnswer(question: string) {
+  if (/\b(january|february|march|april|may|june|july|august|september|october|december)\b/i.test(question)) {
+    return `No data available for that period. The dataset covers ${DATA_START} to ${DATA_END} only.`;
+  }
+  return "The AI assistant is not configured on this server (GROQ_API_KEY is missing). The dashboard figures above are still accurate.";
 }
 
 export async function POST(req: NextRequest) {
+  let body: { question?: unknown; filters?: { market?: unknown }; history?: unknown };
   try {
-    const body = await req.json();
-    const question = body?.question;
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
 
-    if (!question?.trim()) {
-      return NextResponse.json({ error: "No question provided" }, { status: 400 });
+  const question = typeof body.question === "string" ? body.question.trim().slice(0, 1000) : "";
+  if (!question) return NextResponse.json({ error: "No question provided" }, { status: 400 });
+
+  const market = ["All", "Thailand", "India"].includes(body.filters?.market as string)
+    ? (body.filters!.market as string)
+    : "All";
+
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) {
+    return NextResponse.json({ answer: fallbackAnswer(question), source: "Rule-based fallback (no GROQ_API_KEY)" });
+  }
+
+  const history = (Array.isArray(body.history) ? body.history : [])
+    .filter((h): h is HistoryItem =>
+      (h?.role === "user" || h?.role === "assistant") && typeof h?.text === "string")
+    .slice(-MAX_HISTORY)
+    .map((h) => ({ role: h.role, content: h.text.slice(0, 2000) }));
+
+  const messages: ChatCompletionMessageParam[] = [
+    { role: "system", content: systemPrompt(market) },
+    ...history,
+    { role: "user", content: question },
+  ];
+
+  // No SDK retries: on a rate limit the SDK would sleep up to a minute; switching model answers now.
+  const client = new Groq({ apiKey, maxRetries: 0, timeout: 45_000 });
+  const toolsUsed: string[] = [];
+  let modelIndex = 0;
+  let tokens = 0;
+
+  try {
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      const lastRound = round === MAX_ROUNDS - 1;
+      let completion;
+      for (;;) {
+        try {
+          completion = await client.chat.completions.create({
+            model: MODELS[modelIndex],
+            messages,
+            tools: TOOL_DEFINITIONS,
+            // On the last round the model must answer with what it already fetched.
+            tool_choice: lastRound ? "none" : "auto",
+            reasoning_effort: "medium",
+            max_completion_tokens: 2000,
+          });
+          break;
+        } catch (err) {
+          if (isRateLimited(err) && modelIndex < MODELS.length - 1) {
+            console.warn(`[chat] ${MODELS[modelIndex]} rate-limited, falling back to ${MODELS[modelIndex + 1]}`);
+            modelIndex++;
+            continue;
+          }
+          throw err;
+        }
+      }
+
+      tokens += completion.usage?.total_tokens ?? 0;
+      const msg = completion.choices[0]?.message;
+      if (!msg?.tool_calls?.length) {
+        const tools = toolsUsed.length ? ` · tools: ${[...new Set(toolsUsed)].join(", ")}` : "";
+        return NextResponse.json({
+          answer: msg?.content?.trim() || "I couldn't produce an answer. Please rephrase the question.",
+          source: `Groq · ${MODELS[modelIndex]}${tools}`,
+          tokens,
+        });
+      }
+
+      messages.push({ role: "assistant", content: msg.content ?? "", tool_calls: msg.tool_calls });
+      for (const call of msg.tool_calls) {
+        toolsUsed.push(call.function.name);
+        messages.push({
+          role: "tool",
+          tool_call_id: call.id,
+          content: JSON.stringify(runTool(call.function.name, call.function.arguments)),
+        });
+      }
     }
-
-    const dataContext = buildDataContext();
-    const apiKey = process.env.GROQ_API_KEY;
-
-    if (!apiKey) {
-      return NextResponse.json({
-        answer: ruleBasedFallback(question),
-        source: "rule-based fallback (restart dev server to load GROQ_API_KEY)",
-      });
+    return NextResponse.json({ error: "The question needed too many lookups. Try asking something narrower." }, { status: 422 });
+  } catch (err) {
+    if (isRateLimited(err)) {
+      return NextResponse.json(
+        { error: "The AI service is at its free-tier rate limit. Please wait about a minute and ask again." },
+        { status: 429 }
+      );
     }
-
-    // Dynamic import to avoid module-load errors if SDK is missing
-    const { default: Groq } = await import("groq-sdk");
-    const client = new Groq({ apiKey });
-
-    const completion = await client.chat.completions.create({
-      model: "openai/gpt-oss-120b",
-      max_tokens: 1024,
-      messages: [
-        {
-          role: "system",
-          content: `You are a business intelligence assistant for Columbia Pictures Aquaverse (a water park).
-Answer questions using ONLY the data provided. Never invent data or causal explanations.
-Always state: source file(s), date range, and market scope for every answer.
-Format numbers with commas. Use ฿ for THB. Be concise and actionable.
-
-${dataContext}`,
-        },
-        { role: "user", content: question },
-      ],
-    });
-
-    const answer = completion.choices[0]?.message?.content ?? "";
-    return NextResponse.json({ answer, source: "Groq · openai/gpt-oss-120b" });
-
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error("[chat route error]", msg);
-    return NextResponse.json({ error: `Server error: ${msg}` }, { status: 500 });
+    console.error("[chat]", err);
+    return NextResponse.json({ error: "The AI service failed to answer. Please try again." }, { status: 502 });
   }
 }
-
-function ruleBasedFallback(question: string): string {
-  const q = question.toLowerCase();
-  if (q.includes("october") || q.includes("sept") || q.includes("december") || q.includes("january")) {
-    return "The dataset covers 2 November to 29 November 2026 only. No data is available for the requested period.";
-  }
-  return `The AI assistant is offline (dev server needs restart to load the API key). Your question was: "${question}"\n\nPlease restart the dev server and try again.`;
-}
-
-
-

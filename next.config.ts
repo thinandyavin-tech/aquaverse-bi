@@ -1,7 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // CSVs are read at runtime via process.cwd(), which file tracing can't see on its own.
+  outputFileTracingIncludes: {
+    "/api/*": ["./data/**/*"],
+  },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

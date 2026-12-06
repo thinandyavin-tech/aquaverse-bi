@@ -29,9 +29,8 @@ function KPITile({ label, value, sub, wowA, wowB }: Metric) {
   const wow = wowA !== undefined && wowB !== undefined ? wowPct(wowA, wowB) : null;
   return (
     <div style={{
-      flex: 1,
       padding: "20px 24px",
-      borderRight: "1px solid var(--border)",
+      background: "var(--surface)",
       minWidth: 0,
     }}>
       <div style={{ fontSize: 11, fontWeight: 500, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 10 }}>
@@ -75,14 +74,14 @@ export default function KPICards({ kpis, lastWeek, priorWeek }: {
   ];
 
   return (
-    <div style={{
-      display: "flex",
-      background: "var(--surface)",
+    <div className="kpi-strip" style={{
+      gap: 1,
+      background: "var(--border)",
       borderRadius: 12,
       border: "1px solid var(--border)",
       overflow: "hidden",
     }}>
-      {metrics.map((m, i) => (
+      {metrics.map((m) => (
         <KPITile key={m.label} {...m} />
       ))}
     </div>

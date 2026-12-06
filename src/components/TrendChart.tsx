@@ -1,7 +1,7 @@
 "use client";
 import {
   ResponsiveContainer, ComposedChart, Line, Bar,
-  XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceLine,
+  XAxis, YAxis, CartesianGrid, Tooltip,
 } from "recharts";
 
 interface Point { date: string; revenue: number; ad_spend: number; }

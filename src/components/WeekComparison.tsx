@@ -18,8 +18,6 @@ function pct(a: number, b: number): { label: string; up: boolean } | null {
   return { label: (v >= 0 ? "+" : "") + v.toFixed(1) + "%", up: v >= 0 };
 }
 
-function fmt(n: number) { return n.toLocaleString("en-US"); }
-
 interface RowData { label: string; last: number; prior: number; prefix?: string; decimals?: number; }
 
 function Row({ label, last, prior, prefix = "", decimals = 0 }: RowData) {

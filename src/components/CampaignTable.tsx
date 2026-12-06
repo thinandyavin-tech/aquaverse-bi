@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 
 interface Row {
   campaign_id: string; campaign_name: string; platform: string; market: string;
@@ -29,13 +29,16 @@ export default function CampaignTable({ rows }: { rows: Row[] }) {
 
   function toggleSort(key: SortKey) {
     if (sort === key) setAsc(p => !p);
-    else { setSort(key); setAsc(false); }
+    else { setSort(key); setAsc(typeof rows[0]?.[key] === "string"); }
   }
 
   const sorted = [...rows].sort((a, b) => {
-    const av = (a[sort] ?? -Infinity) as number;
-    const bv = (b[sort] ?? -Infinity) as number;
-    return asc ? av - bv : bv - av;
+    const av = a[sort];
+    const bv = b[sort];
+    if (av === null) return 1;
+    if (bv === null) return -1;
+    const diff = typeof av === "string" ? av.localeCompare(String(bv)) : av - (bv as number);
+    return asc ? diff : -diff;
   });
 
   const cols: { label: string; key: SortKey; align?: "right" }[] = [
@@ -51,7 +54,7 @@ export default function CampaignTable({ rows }: { rows: Row[] }) {
     { label: "ROAS", key: "roas", align: "right" },
   ];
 
-  const thStyle = (k: SortKey, align?: "right"): React.CSSProperties => ({
+  const thStyle = (k: SortKey, align?: "right"): CSSProperties => ({
     padding: "10px 14px",
     textAlign: align ?? "left",
     fontSize: 10,
@@ -59,14 +62,12 @@ export default function CampaignTable({ rows }: { rows: Row[] }) {
     color: sort === k ? "var(--text-2)" : "var(--text-3)",
     textTransform: "uppercase",
     letterSpacing: "0.07em",
-    cursor: "pointer",
     whiteSpace: "nowrap",
-    userSelect: "none",
     borderBottom: "1px solid var(--border-mid)",
     background: "var(--surface-2)",
   });
 
-  const tdStyle = (align?: "right"): React.CSSProperties => ({
+  const tdStyle = (align?: "right"): CSSProperties => ({
     padding: "11px 14px",
     textAlign: align ?? "left",
     fontSize: 12,
@@ -87,8 +88,15 @@ export default function CampaignTable({ rows }: { rows: Row[] }) {
           <thead>
             <tr>
               {cols.map(c => (
-                <th key={c.key} style={thStyle(c.key, c.align)} onClick={() => toggleSort(c.key)}>
-                  {c.label} {sort === c.key ? (asc ? "↑" : "↓") : ""}
+                <th
+                  key={c.key}
+                  style={thStyle(c.key, c.align)}
+                  aria-sort={sort === c.key ? (asc ? "ascending" : "descending") : "none"}
+                >
+                  <button className="sort-btn" onClick={() => toggleSort(c.key)}>
+                    {c.label}
+                    <span aria-hidden style={{ width: 8 }}>{sort === c.key ? (asc ? "↑" : "↓") : ""}</span>
+                  </button>
                 </th>
               ))}
             </tr>
@@ -122,7 +130,7 @@ export default function CampaignTable({ rows }: { rows: Row[] }) {
                 <td style={tdStyle("right")}>{fmtN(row.cpc)}</td>
                 <td style={tdStyle("right")}>{fmtN(row.cpa)}</td>
                 <td style={{ ...tdStyle("right"), color: roasColor(row.roas), fontWeight: 700 }}>
-                  {fmtN(row.roas)}x
+                  {fmtN(row.roas, 2, "x")}
                 </td>
               </tr>
             ))}

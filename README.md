@@ -1,45 +1,48 @@
 # Aquaverse BI Dashboard
 
 AI-powered business intelligence dashboard for Columbia Pictures Aquaverse, combining advertising,
-ticket sales, and website analytics across Thailand and India markets (Nov 2–29, 2026).
+ticket sales and website analytics for Thailand and India (2–29 November 2026).
 
-**Live demo:** _(Vercel URL after deploy)_  
+**Live demo:** _(to be added)_
 **GitHub:** https://github.com/thinandyavin-tech/aquaverse-bi
 
 ---
 
 ## Setup & Run
 
+Requires Node.js 20+.
+
 ```bash
 npm install
-cp .env.local.example .env.local   # add your GROQ_API_KEY
-npm run dev                         # http://localhost:3000
-npm test                            # 11 tests, all passing
 ```
 
-`.env.local`:
+Create `.env.local` in the project root with a Groq API key (free at console.groq.com):
+
 ```
 GROQ_API_KEY=gsk_...
 ```
 
-Without a key, the AI assistant falls back to a rule-based mode that correctly handles
-out-of-range date queries.
+```bash
+npm run dev     # http://localhost:3000
+npm test        # 16 tests
+npm run build   # production build
+```
+
+Without a key the dashboard still works; the assistant answers with a short notice instead of AI analysis.
 
 ---
 
 ## What I Built
 
-### Features
-
 | Feature | Detail |
 |---|---|
-| Market filter | All / Thailand / India — reruns all aggregations server-side |
-| KPI strip | 6 headline metrics with WoW delta badges (last wk vs prior wk) |
-| Daily trend chart | Revenue line + Ad Spend bars, Nov 2–29 (Recharts ComposedChart) |
-| Week-over-Week table | 23–29 Nov vs 16–22 Nov, 6 metrics with colour-coded change |
-| Campaign table | Sortable by any column; CTR, CPC, CPA, ROAS per campaign with colour-coded ROAS |
-| AI assistant | Natural-language Q&A backed by Groq (openai/gpt-oss-120b) with full data context |
-| Tests | 11 Vitest unit tests covering KPI math, market filters, edge cases |
+| Market filter | All / Thailand / India. Every figure is re-aggregated server-side |
+| KPI strip | Net revenue, orders, ad spend, paid ROAS, sessions, website CVR, with week-over-week badges |
+| Daily trend | Revenue line and ad spend bars, 2–29 Nov (Recharts) |
+| Week-over-week | 23–29 Nov vs 16–22 Nov across six metrics, colour-coded change |
+| Campaign table | Sortable on every column: spend, attributed revenue and orders, CTR, CPC, CPA, ROAS |
+| AI assistant | Natural-language questions answered by an LLM that queries the data through tools |
+| Tests | 16 Vitest tests: KPI maths, filters, edge cases, and the AI's data tools against the real CSVs |
 
 ---
 
@@ -48,143 +51,104 @@ out-of-range date queries.
 ```
 src/
   lib/
-    data.ts        Server-side CSV parsing (papaparse) + typed interfaces + in-memory cache
-    kpis.ts        All KPI calculations — ratios-of-sums only, no double-counting
+    data.ts        CSV parsing (papaparse), typed rows, in-memory cache
+    kpis.ts        KPI maths: ratios of sums, null on zero denominators
+    ai-tools.ts    Tools the AI can call; date validation and clamping to the dataset
   app/
-    page.tsx       Client shell: market state + data fetch + layout
-    api/
-      data/        GET /api/data?market=&start=&end= → KPIs, campaign table, trend, WoW
-      chat/        POST /api/chat { question, filters } → Groq or rule-based fallback
-  components/
-    KPICards       Horizontal KPI strip with WoW badges
-    TrendChart     Daily revenue vs ad spend (Recharts)
-    CampaignTable  Client-side sortable table, platform + market badges
-    WeekComparison WoW comparison grid
-    AIAssistant    Chat widget with suggested questions, animated loading state
-data/
-  *.csv            All 4 source CSVs committed to repo
-tests/
-  kpis.test.ts     11 Vitest tests
+    page.tsx       Dashboard shell: market filter, data fetch, layout
+    api/data/      GET  → KPIs, campaign table, daily trend, week comparison
+    api/chat/      POST → Groq tool-calling loop
+  components/      KPICards, TrendChart, WeekComparison, CampaignTable, AIAssistant
+data/              The four source CSVs
+tests/             kpis.test.ts, ai-tools.test.ts
 ```
 
-### Tech Stack
-
-- **Next.js 15** (App Router) — TypeScript, server + client components
-- **Recharts** — ComposedChart (Bar + Line), custom tooltip
-- **PapaParser** — server-side CSV parsing with in-memory cache
-- **Groq SDK** — `openai/gpt-oss-120b` model, ~4k token context window used
-- **Vitest** — unit test suite
-- **Tailwind CSS v4** — utility classes; inline CSS custom properties for theming
+**Stack:** Next.js 16 (App Router, TypeScript), Recharts, PapaParse, Groq SDK, react-markdown, Vitest.
 
 ---
 
 ## KPI Definitions
 
-| Metric | Formula | Note |
+| Metric | Formula | Zero denominator |
 |---|---|---|
-| Net Revenue | `SUM(net_revenue_thb)` | All channels; not additive with attributed revenue |
-| Ad Spend | `SUM(spend_thb)` | From ad_performance_daily |
-| Paid ROAS | `SUM(attributed_rev) / SUM(spend)` | Null if spend = 0 |
-| CTR | `SUM(clicks) / SUM(impressions)` | Null if impressions = 0 |
-| CPC | `SUM(spend) / SUM(clicks)` | Null if clicks = 0 |
-| CPA | `SUM(spend) / SUM(attributed_orders)` | Null if attributed orders = 0 |
-| Website CVR | `SUM(website_orders) / SUM(sessions)` | Null if sessions = 0 |
-| WoW Change | `(last − prior) / prior × 100` | Null if prior = 0 |
+| Net revenue | `SUM(net_revenue_thb)` across all channels | — |
+| Ad spend | `SUM(spend_thb)` | — |
+| Paid ROAS | `SUM(attributed_net_revenue_thb) / SUM(spend_thb)` | N/A |
+| CTR | `SUM(clicks) / SUM(impressions)` | N/A |
+| CPC | `SUM(spend_thb) / SUM(clicks)` | N/A |
+| CPA | `SUM(spend_thb) / SUM(attributed_orders)` | N/A |
+| Website CVR | `SUM(website_orders) / SUM(sessions)` | N/A |
+| WoW change | `(last − prior) / prior` | N/A |
 
-**All ratios use ratio-of-sums** (not average-of-ratios) to avoid Simpson's paradox on multi-day
-or multi-campaign aggregations.
+Every ratio is a ratio of sums, never an average of daily ratios, so multi-day and multi-campaign
+figures stay correct. Each source is filtered and aggregated separately before any comparison,
+so rows are never multiplied by a join. Ad-attributed revenue is a subset of ticket revenue
+(`paid_web`) and is never added to it.
 
 ---
 
-## AI Assistant Design
+## AI Assistant
 
-The assistant gets a structured data context injected into every request:
+The assistant does not receive a fixed summary or canned answers. It gets a short system prompt
+(dataset coverage, week definitions, campaign list, rules) and two tools:
 
-- **Full-period KPIs** for All / Thailand / India
-- **Week-over-week KPIs** for both windows and both markets
-- **Channel breakdown** (paid_web / direct_web / gate) for last and prior week
-- **Per-campaign aggregates** ranked by ROAS (all 6 campaigns, all metrics)
+| Tool | Returns |
+|---|---|
+| `get_period_report(start, end, market)` | Totals and website funnel, sales by channel with shares, every campaign's CTR / CPC / CPA / ROAS |
+| `get_daily_trend(start, end, market)` | Day-by-day revenue, ad spend and sessions |
 
-Rules enforced in the system prompt:
-- Never invent data or causal explanations
-- Return "no data available" for any date outside 2 Nov–29 Nov 2026
-- Attributed revenue is a subset of total revenue, never additive
-- Always cite source file, date range, and market scope
+The model decides which periods and markets to request (in parallel), the server computes the
+figures with the same tested functions the dashboard uses, and the model writes the analysis. For
+"Why did ticket revenue decrease last week?" it requests both weeks and finds that Thailand Family
+Tickets (TH-M01) fell from 5.39x to 1.15x ROAS while its spend rose. That figure isn't stored anywhere;
+it's calculated on request.
 
-The raw CSV rows are excluded from context to fit within the free-tier token-per-minute limit
-(8k TPM); the pre-aggregated summaries are sufficient to answer all spec questions.
+**Guardrails**
+- Dates outside 2–29 Nov return an explicit "no data" error from the tool; partly covered ranges are
+  clamped and flagged, so the model can't fill gaps with guesses.
+- The prompt requires every number to come from a tool result, forbids adding attributed revenue to
+  ticket revenue, and asks for a `Source:` line (datasets, dates, market) on every answer.
+- The current dashboard market filter is passed to the model as the default scope, and the last
+  few messages are sent along so follow-ups ("and in India?") work.
+- The UI shows which model and tools produced each answer.
+
+**Model and rate limits.** Groq `openai/gpt-oss-120b`, falling back to `openai/gpt-oss-20b` when
+the first hits Groq's free-tier limit (8,000 tokens per minute per model). A typical question uses
+about 1,000–6,000 tokens. If both models are limited the user is asked to wait a minute.
 
 ---
 
-## How I Approached This
+## Trade-offs
 
-### 1. Data model first
-
-Before writing any UI, I read the DATA_DICTIONARY carefully. The key insight was
-the join rule: data must be aggregated at the date+market level before joining across
-sources — a naive row-level join multiplies records and inflates every metric. I also
-noted that `paid_web` ticket sales are already counted in `net_revenue_thb`, so
-attributed revenue from ads is a **subset**, not an addition.
-
-### 2. KPI correctness over UI polish
-
-I implemented and tested the KPI math (`kpis.ts`) before building any components.
-The 11 tests cover:
-- Multi-day aggregation correctness
-- Market filter accuracy (campaign_id prefix, not a join)
-- Zero-denominator edge cases returning null
-- Out-of-range date queries returning zero/empty
-
-This meant the numbers were trustworthy before the first screenshot was taken.
-
-### 3. AI context strategy
-
-The brief required a "real AI model" answering natural-language questions. The challenge:
-the Groq free tier limits tokens-per-minute. My solution was to pre-compute every
-meaningful aggregate (full period, both markets, both week windows, channel breakdown,
-all 6 campaigns) into a compact structured string (~3k tokens), rather than dumping
-raw CSV rows. The AI can answer every question in the brief from this context without
-needing the raw data.
-
-### 4. Design decisions
-
-- **Dark navy theme** (`#07091f` base) — matches water park / nighttime entertainment feel,
-  easier to read dense data tables than light themes
-- **CSS custom properties** — single source of truth for all colours, works without a
-  build step, easy to retheme
-- **Inline WoW badges** — the brief asked for WoW comparison; I surfaced it directly on
-  the KPI strip (green/red pill) so the most important signal is visible at a glance
-  without requiring a scroll
-- **ROAS colour coding** in the table — green (≥5×), blue (≥3.5×), amber (≥2.5×),
-  red (<2.5×) — lets a reader scan the table in seconds
-
-### 5. Trade-offs documented
-
-| Decision | Alternative | Why I chose this |
+| Decision | Alternative | Reason |
 |---|---|---|
-| In-memory CSV cache | Database | Fastest for a 28-day, 4-file dataset; production would use Postgres |
-| Fixed week windows | Dynamic relative ranges | The brief specifies the two windows explicitly |
-| Groq free tier | Paid tier / other provider | Assessment context — key was provided, model chosen for best fit |
-| No date range picker | Full date UI | Market filter covers the spec requirements; date params exist in the API |
+| CSVs cached in memory | Database | Four small files; production would load them into Postgres or a warehouse |
+| Tool calling | Whole dataset in the prompt | The raw data is about 14k tokens, over the free tier's 8k-per-minute limit, and tools give exact maths instead of LLM arithmetic |
+| One broad report tool | Many narrow tools | Fewer round trips and tokens, and the model can't skip channel or campaign data when explaining a change |
+| Fixed week windows | Date picker | The brief defines the two weeks; the API and tools already accept any range |
+| No streaming | Streamed answers | Groq answers in a few seconds, and tool rounds have to finish before the answer starts anyway |
 
 ---
 
 ## Tests
 
-```bash
-npm test
 ```
+✓ computeKPIs > aggregates total revenue correctly for all markets
+✓ computeKPIs > computes paid ROAS as attributed_revenue / spend
+✓ computeKPIs > computes website CVR as website_orders / sessions
+✓ computeKPIs > filters by market correctly
+✓ computeCampaignTable > aggregates spend across dates for a campaign
+✓ computeCampaignTable > computes CTR as clicks / impressions
+✓ computeCampaignTable > filters campaigns by market
+✓ edge cases > returns null for ROAS when spend is zero
+✓ edge cases > returns null for CVR when sessions is zero
+✓ edge cases > returns empty results for dates outside the dataset
+✓ edge cases > returns null ROAS for a campaign with zero spend
+✓ AI data tools > refuses periods outside the dataset instead of returning zeros
+✓ AI data tools > clamps a partly covered period and says so
+✓ AI data tools > channel revenue reconciles to total ticket revenue (no double counting)
+✓ AI data tools > scopes campaigns to the requested market
+✓ AI data tools > rejects unknown markets, unknown tools and malformed arguments
 
-```
-✓ computes total revenue correctly
-✓ computes ROAS as attributed revenue / ad spend
-✓ computes website CVR correctly
-✓ filters by Thailand market
-✓ filters by India market
-✓ aggregates campaign spend correctly
-✓ computes campaign CTR correctly
-✓ filters campaigns by market
-✓ returns null ROAS when spend is zero
-✓ returns null CVR when sessions are zero
-✓ returns zero metrics for out-of-range dates
+Tests  16 passed (16)
 ```
