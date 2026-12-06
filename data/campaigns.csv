@@ -1,0 +1,7 @@
+campaign_id,market,platform,campaign_name,objective
+TH-M01,Thailand,Meta,Thailand Family Tickets,Ticket sales
+TH-G01,Thailand,Google,Thailand Search Tickets,Ticket sales
+TH-M02,Thailand,Meta,Thailand Adventure,Ticket sales
+IN-M01,India,Meta,India Tourist Discovery,Ticket sales
+IN-G01,India,Google,India Travel Search,Ticket sales
+IN-M02,India,Meta,India Family Holidays,Ticket sales

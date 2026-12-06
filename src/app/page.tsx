@@ -1,68 +1,130 @@
-import Image from "next/image";
+"use client";
+import { useEffect, useState, useCallback } from "react";
+import KPICards from "@/components/KPICards";
+import TrendChart from "@/components/TrendChart";
+import CampaignTable from "@/components/CampaignTable";
+import WeekComparison from "@/components/WeekComparison";
+import AIAssistant from "@/components/AIAssistant";
+
+export interface KPIData {
+  total_revenue: number;
+  total_orders: number;
+  total_tickets: number;
+  ad_spend: number;
+  paid_roas: number | null;
+  sessions: number;
+  website_cvr: number | null;
+  attributed_revenue: number;
+  attributed_orders: number;
+}
+
+export interface CampaignRow {
+  campaign_id: string;
+  campaign_name: string;
+  platform: string;
+  market: string;
+  spend: number;
+  attributed_revenue: number;
+  attributed_orders: number;
+  impressions: number;
+  clicks: number;
+  ctr: number | null;
+  cpc: number | null;
+  cpa: number | null;
+  roas: number | null;
+}
+
+export interface DashboardData {
+  kpis: KPIData;
+  campaignTable: CampaignRow[];
+  trend: { date: string; revenue: number; ad_spend: number }[];
+  lastWeekKPIs: KPIData;
+  priorWeekKPIs: KPIData;
+}
+
+const MARKETS = ["All", "Thailand", "India"] as const;
+type Market = (typeof MARKETS)[number];
 
 export default function Home() {
+  const [market, setMarket] = useState<Market>("All");
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const res = await fetch(`/api/data?market=${market}&start=2026-11-02&end=2026-11-29`);
+    setData(await res.json());
+    setLoading(false);
+  }, [market]);
+
+  useEffect(() => { load(); }, [load]);
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div style={{ minHeight: "100vh", background: "#07091f" }}>
+      {/* Header */}
+      <header style={{
+        borderBottom: "1px solid var(--border)",
+        background: "rgba(13,17,23,0.85)",
+        backdropFilter: "blur(12px)",
+        position: "sticky",
+        top: 0,
+        zIndex: 50,
+      }}>
+        <div style={{ maxWidth: 1280, margin: "0 auto", padding: "0 24px", height: 56, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <div style={{ width: 28, height: 28, background: "var(--accent)", borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                <rect x="2" y="6" width="2" height="6" rx="1" fill="white"/>
+                <rect x="6" y="3" width="2" height="9" rx="1" fill="white"/>
+                <rect x="10" y="1" width="2" height="11" rx="1" fill="white" opacity="0.7"/>
+              </svg>
+            </div>
+            <span style={{ fontWeight: 600, fontSize: 14, color: "var(--text-1)", letterSpacing: "-0.01em" }}>Aquaverse BI</span>
+            <span style={{ color: "var(--border-mid)", fontSize: 14 }}>/</span>
+            <span style={{ color: "var(--text-2)", fontSize: 13 }}>Nov 2026</span>
+          </div>
+
+          <div style={{ display: "flex", gap: 2, padding: "3px", background: "var(--surface-2)", borderRadius: 8, border: "1px solid var(--border)" }}>
+            {MARKETS.map((m) => (
+              <button key={m} onClick={() => setMarket(m)} style={{
+                padding: "4px 14px",
+                borderRadius: 6,
+                fontSize: 12,
+                fontWeight: 500,
+                border: "none",
+                cursor: "pointer",
+                transition: "all 150ms ease",
+                background: market === m ? "var(--surface-3)" : "transparent",
+                color: market === m ? "var(--text-1)" : "var(--text-2)",
+                boxShadow: market === m ? "0 1px 2px rgba(0,0,0,0.3)" : "none",
+              }}>
+                {m}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ fontSize: 12, color: "var(--text-3)", letterSpacing: "0.01em" }}>
+            All values simulated · THB
+          </div>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+      </header>
+
+      <main style={{ maxWidth: 1280, margin: "0 auto", padding: "32px 24px", display: "flex", flexDirection: "column", gap: 24 }}>
+        {loading ? (
+          <div style={{ textAlign: "center", paddingTop: 80, color: "var(--text-3)", fontSize: 13 }}>
+            Loading…
+          </div>
+        ) : data ? (
+          <>
+            <KPICards kpis={data.kpis} lastWeek={data.lastWeekKPIs} priorWeek={data.priorWeekKPIs} />
+            <TrendChart trend={data.trend} />
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 380px", gap: 24 }}>
+              <WeekComparison lastWeek={data.lastWeekKPIs} priorWeek={data.priorWeekKPIs} market={market} />
+              <AIAssistant filters={{ market, start: "2026-11-02", end: "2026-11-29" }} />
+            </div>
+            <CampaignTable rows={data.campaignTable} />
+          </>
+        ) : null}
       </main>
     </div>
   );
